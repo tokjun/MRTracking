@@ -164,6 +164,31 @@ class MRTrackingCatheterConfig(MRTrackingPanelBase):
     configFormLayout.addRow("Show Coil Labels: ", self.showCoilLabelCheckBox)
 
     #
+    # Export coil positions to a markups node
+    #
+    exportMarkupsLayout = qt.QHBoxLayout()
+
+    self.exportToMarkupsCheckBox = qt.QCheckBox()
+    self.exportToMarkupsCheckBox.checked = 0
+    self.exportToMarkupsCheckBox.setToolTip("Export the current coil positions to a markups node")
+    exportMarkupsLayout.addWidget(self.exportToMarkupsCheckBox)
+
+    self.exportMarkupsSelector = slicer.qMRMLNodeComboBox()
+    self.exportMarkupsSelector.nodeTypes = ( ("vtkMRMLMarkupsFiducialNode"), "" )
+    self.exportMarkupsSelector.selectNodeUponCreation = True
+    self.exportMarkupsSelector.addEnabled = True
+    self.exportMarkupsSelector.removeEnabled = False
+    self.exportMarkupsSelector.noneEnabled = True
+    self.exportMarkupsSelector.showHidden = False
+    self.exportMarkupsSelector.showChildNodeTypes = False
+    self.exportMarkupsSelector.setMRMLScene( slicer.mrmlScene )
+    self.exportMarkupsSelector.setToolTip( "Markups node to export the coil positions to" )
+    self.exportMarkupsSelector.enabled = False
+    exportMarkupsLayout.addWidget(self.exportMarkupsSelector)
+
+    configFormLayout.addRow("Export to Markups: ", exportMarkupsLayout)
+
+    #
     # Sheath
     #
     self.sheathRangeLineEdit = qt.QLineEdit()
@@ -316,6 +341,8 @@ class MRTrackingCatheterConfig(MRTrackingPanelBase):
     self.catheterOpacitySliderWidget.connect("valueChanged(double)", self.onCatheterOpacityChanged)
     self.colorButton.connect('clicked(bool)', self.onColorButtonClicked)
     self.showCoilLabelCheckBox.connect('clicked(bool)', self.onCoilLabelChecked)
+    self.exportToMarkupsCheckBox.connect('clicked(bool)', self.onExportToMarkupsChecked)
+    self.exportMarkupsSelector.connect("currentNodeChanged(vtkMRMLNode*)", self.onExportMarkupsNodeSelected)
 
     for ch in range(self.nChannel):
       self.coilCheckBox[ch].connect('clicked(bool)', self.onCoilChecked)
@@ -389,6 +416,16 @@ class MRTrackingCatheterConfig(MRTrackingPanelBase):
     self.catheterRegPointsLineEdit.text = strReg[:-1] # Remove the last ','
       
     self.showCoilLabelCheckBox.checked = td.showCoilLabel
+
+    # Export to Markups
+    self.exportToMarkupsCheckBox.checked = td.exportToMarkups
+    self.exportMarkupsSelector.enabled = td.exportToMarkups
+    self.exportMarkupsSelector.blockSignals(True)
+    if td.exportMarkupsNodeID:
+      self.exportMarkupsSelector.setCurrentNode(slicer.mrmlScene.GetNodeByID(td.exportMarkupsNodeID))
+    else:
+      self.exportMarkupsSelector.setCurrentNode(None)
+    self.exportMarkupsSelector.blockSignals(False)
 
     # Coordinate System
     if td.axisDirections[0] > 0.0:
@@ -518,7 +555,22 @@ class MRTrackingCatheterConfig(MRTrackingPanelBase):
   def onCoilLabelChecked(self):
     self.setShowCoilLabel(self.showCoilLabelCheckBox.checked)
 
-      
+
+  def onExportToMarkupsChecked(self):
+    checked = self.exportToMarkupsCheckBox.checked
+    self.exportMarkupsSelector.enabled = checked
+    td = self.currentCatheter
+    if td:
+      td.setExportToMarkups(checked)
+
+
+  def onExportMarkupsNodeSelected(self):
+    node = self.exportMarkupsSelector.currentNode()
+    td = self.currentCatheter
+    if td:
+      td.setExportMarkupsNodeID(node.GetID() if node else None)
+
+
   def onCoilChecked(self):
 
     print("onCoilChecked(self):")

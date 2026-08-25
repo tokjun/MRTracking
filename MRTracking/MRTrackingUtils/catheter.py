@@ -259,7 +259,11 @@ class Catheter:
     self.defaultCoilPositions['"WWTracker"'] = [10,30,50,70]
 
     self.registrationFiducialNodeID = None     # MarkupsFiducialNode for poitn-based registration
-    
+
+    # Export coil positions to a markups node
+    self.exportToMarkups = False
+    self.exportMarkupsNodeID = None
+
     
 
   def __del__(self):
@@ -647,7 +651,7 @@ class Catheter:
     nTransformedPoints = transformedCoilPoints.GetNumberOfPoints()
     transformedCoilPointsNP = numpy.zeros((nTransformedPoints,3))
     self.pointsToNumpyArray(transformedCoilPoints, transformedCoilPointsNP)
-      
+
     length = 0.0
     prevPoint = numpy.array(transformedCoilPoints.GetPoint(0))
     pPrev = transformedCoilPointsNP[0]
@@ -721,6 +725,9 @@ class Catheter:
     
     self.transformCoilPositions(curveNode, transformedCoilPoints)  # TODO: Is transformCoilPositions() needed?
     self.updateCatheter()
+
+    if self.exportToMarkups:
+      self.updateExportMarkups(transformedCoilPointsNP)
 
     #recordingPoints = self.transformedCoilPionts
 
@@ -1169,7 +1176,56 @@ class Catheter:
 
     self.sheathRange = [ch0, ch1]
     return 1
-      
+
+
+  def setExportToMarkups(self, onoff):
+
+    self.exportToMarkups = onoff
+    if self.exportToMarkups:
+      self.updateExportMarkups()
+
+
+  def setExportMarkupsNodeID(self, id):
+
+    self.exportMarkupsNodeID = id
+    if self.exportToMarkups:
+      self.updateExportMarkups()
+
+
+  def updateExportMarkups(self, pointsNP=None):
+    # Export the current (active) coil positions to a markups fiducial node, keeping
+    # the number of control points in sync with the number of active coils.
+
+    if not self.exportToMarkups or not self.exportMarkupsNodeID:
+      return
+
+    markupsNode = slicer.mrmlScene.GetNodeByID(self.exportMarkupsNodeID)
+    if not markupsNode:
+      return
+
+    if pointsNP is None:
+      pointsNP = self.coilPointsNP
+
+    if pointsNP is None:
+      return
+
+    nPoints = pointsNP.shape[0]
+    nControlPoints = markupsNode.GetNumberOfControlPoints()
+
+    for i in range(nPoints):
+      x = float(pointsNP[i][0])
+      y = float(pointsNP[i][1])
+      z = float(pointsNP[i][2])
+      label = "%s-%d" % (self.name, i + 1)
+      if i < nControlPoints:
+        markupsNode.SetNthControlPointPositionWorld(i, x, y, z)
+        markupsNode.SetNthControlPointLabel(i, label)
+      else:
+        markupsNode.AddFiducial(x, y, z, label)
+
+    for i in range(nControlPoints - 1, nPoints - 1, -1):
+      markupsNode.RemoveNthControlPoint(i)
+
 
   def setCutOffFrequency(self, freq):
 
