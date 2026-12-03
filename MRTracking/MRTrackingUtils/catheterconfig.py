@@ -164,6 +164,26 @@ class MRTrackingCatheterConfig(MRTrackingPanelBase):
     configFormLayout.addRow("Show Coil Labels: ", self.showCoilLabelCheckBox)
 
     #
+    # Extrapolate tip
+    #
+    extrapolateTipLayout = qt.QHBoxLayout()
+
+    self.extrapolateTipCheckBox = qt.QCheckBox()
+    self.extrapolateTipCheckBox.checked = 1
+    self.extrapolateTipCheckBox.setToolTip("Extend the catheter shaft beyond the distal-most coil to represent the catheter tip")
+    extrapolateTipLayout.addWidget(self.extrapolateTipCheckBox)
+
+    self.extrapolateTipLengthSliderWidget = ctk.ctkSliderWidget()
+    self.extrapolateTipLengthSliderWidget.singleStep = 0.5
+    self.extrapolateTipLengthSliderWidget.minimum = 0.0
+    self.extrapolateTipLengthSliderWidget.maximum = 50.0
+    self.extrapolateTipLengthSliderWidget.value = 5.0
+    self.extrapolateTipLengthSliderWidget.setToolTip("Set the extrapolated tip length (mm)")
+    extrapolateTipLayout.addWidget(self.extrapolateTipLengthSliderWidget)
+
+    configFormLayout.addRow("Extrapolate Tip: ", extrapolateTipLayout)
+
+    #
     # Export coil positions to a markups node
     #
     exportMarkupsLayout = qt.QHBoxLayout()
@@ -341,6 +361,8 @@ class MRTrackingCatheterConfig(MRTrackingPanelBase):
     self.catheterOpacitySliderWidget.connect("valueChanged(double)", self.onCatheterOpacityChanged)
     self.colorButton.connect('clicked(bool)', self.onColorButtonClicked)
     self.showCoilLabelCheckBox.connect('clicked(bool)', self.onCoilLabelChecked)
+    self.extrapolateTipCheckBox.connect('clicked(bool)', self.onExtrapolateTipChecked)
+    self.extrapolateTipLengthSliderWidget.connect("valueChanged(double)", self.onExtrapolateTipLengthChanged)
     self.exportToMarkupsCheckBox.connect('clicked(bool)', self.onExportToMarkupsChecked)
     self.exportMarkupsSelector.connect("currentNodeChanged(vtkMRMLNode*)", self.onExportMarkupsNodeSelected)
 
@@ -416,6 +438,13 @@ class MRTrackingCatheterConfig(MRTrackingPanelBase):
     self.catheterRegPointsLineEdit.text = strReg[:-1] # Remove the last ','
       
     self.showCoilLabelCheckBox.checked = td.showCoilLabel
+
+    # Extrapolate Tip
+    self.extrapolateTipCheckBox.checked = td.extrapolateTip
+    self.extrapolateTipLengthSliderWidget.enabled = td.extrapolateTip
+    self.extrapolateTipLengthSliderWidget.blockSignals(True)
+    self.extrapolateTipLengthSliderWidget.value = td.extrapolateTipLength
+    self.extrapolateTipLengthSliderWidget.blockSignals(False)
 
     # Export to Markups
     self.exportToMarkupsCheckBox.checked = td.exportToMarkups
@@ -554,6 +583,20 @@ class MRTrackingCatheterConfig(MRTrackingPanelBase):
     
   def onCoilLabelChecked(self):
     self.setShowCoilLabel(self.showCoilLabelCheckBox.checked)
+
+
+  def onExtrapolateTipChecked(self):
+    checked = self.extrapolateTipCheckBox.checked
+    self.extrapolateTipLengthSliderWidget.enabled = checked
+    td = self.currentCatheter
+    if td:
+      td.setExtrapolateTip(checked)
+
+
+  def onExtrapolateTipLengthChanged(self, value):
+    td = self.currentCatheter
+    if td:
+      td.setExtrapolateTipLength(value)
 
 
   def onExportToMarkupsChecked(self):

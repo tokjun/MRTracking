@@ -163,9 +163,14 @@ class Catheter:
 
     self.tipTransformNode = None
 
+    # Extrapolated tip
+    self.extrapolateTip = True
+    self.extrapolateTipLength = 5.0  # mm
+
     # Coil configuration
     self.coilPositions = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
     self.activeCoils = [True, True, True, True, False, False, False, False]
+    self.coilNames = [None] * self.MAX_COILS  # Names of the source transforms (without the '_filtered' postfix)
     self.showCoilLabel = False
     self.coilOrder = True         # 'Distal first' = True; 'Proximal first' = False
     self.sheathRange = [-1, -1]
@@ -373,6 +378,7 @@ class Catheter:
     for i in range(nTransforms):
 
       inputNode = tdnode.GetTransformNode(i)
+      self.coilNames[i] = inputNode.GetName()
 
       # TODO: The following code does not work if two Catheter instances use the same coil channels
       # on the same TrackingData node. Needs to include the Catheter instance name or the unique catheterID
@@ -508,7 +514,34 @@ class Catheter:
     if fReturn:
       return posArray
 
-    
+
+  def getActiveCoilNames(self, activeCoils=None):
+    # Get a list of coil (source transform) names, ordered the same way as
+    # getActiveCoilPositions() (i.e. distal to proximal, taking self.coilOrder into account).
+
+    if activeCoils == None:
+      activeCoils = self.activeCoils
+
+    nCoils = len(activeCoils)
+    nActiveCoils = sum(activeCoils)
+    names = [None] * nActiveCoils
+
+    # If the coil order is 'Proximal First', set a flag to flip the coil order.
+    fFlip = (not self.coilOrder)
+
+    j = 0
+    for i in range(nCoils):
+      if activeCoils[i]:
+        idx = j
+        if fFlip:
+          idx = -1-j
+
+        names[idx] = self.coilNames[i] if self.coilNames[i] else ("CH%d" % (i + 1))
+        j = j + 1
+
+    return names
+
+
   def getActiveCoilEgram(self, recordingMask):
     # returns a tuple (header, arrayNP), where 'header' is an array of strings and 'arrayNP'
     # a numpy.array of egram parameters.
@@ -535,29 +568,9 @@ class Catheter:
     return (egramHeader, egramTableNPMasked)
 
 
-      
-
-  def getActiveCoilPositionsFromTip(self):
-    # Get a list of coil positions from the tip orderd from distal to proximal.
-    # The tip positions are the distances along the catheter from the tip.
-    # This function takes account of self.coilOrder parameter.
-    # If posArray is not specified, it creates a new array and returns it.
-
-    nActiveCoils = sum(self.activeCoils)
-    nCoils = len(self.activeCoils)
-
-    posArray = numpy.array(self.coilPositions)
-    posArray = posArray[self.activeCoils[:len(self.coilPositions)]]
-    
-    # If the coil order is 'Proximal First', set a flag to flip the coil order.
-    if (not self.coilOrder):
-      posArray = posArray[::-1]
-
-    return posArray
 
 
 
-  
   #def createDistortionTransform(self):
   #
   #  rasBounds = [0,]*6
@@ -689,13 +702,13 @@ class Catheter:
         v = vtk.vtkVector3d(p)
         curveNode.InsertControlPoint(i, v)
 
-    coilPosFromTip = self.getActiveCoilPositionsFromTip()
-    tipLength = coilPosFromTip[0]
-
-    (f, p) = self.computeExtendedTipPosition(curveNode, tipLength)
-    if f:
-      v = vtk.vtkVector3d(p)
-      curveNode.InsertControlPoint(0,v)
+    tipPointWorld = None
+    if self.extrapolateTip:
+      (f, p) = self.computeExtendedTipPosition(curveNode, self.extrapolateTipLength)
+      if f:
+        v = vtk.vtkVector3d(p)
+        curveNode.InsertControlPoint(0,v)
+        tipPointWorld = p
 
     ## ------------------------
     
@@ -727,7 +740,7 @@ class Catheter:
     self.updateCatheter()
 
     if self.exportToMarkups:
-      self.updateExportMarkups(transformedCoilPointsNP)
+      self.updateExportMarkups(transformedCoilPointsNP, self.getActiveCoilNames(), tipPointWorld)
 
     #recordingPoints = self.transformedCoilPionts
 
@@ -1192,9 +1205,25 @@ class Catheter:
       self.updateExportMarkups()
 
 
-  def updateExportMarkups(self, pointsNP=None):
-    # Export the current (active) coil positions to a markups fiducial node, keeping
-    # the number of control points in sync with the number of active coils.
+  def setExtrapolateTip(self, onoff):
+
+    self.extrapolateTip = onoff
+    if self.isActive():
+      self.updateCatheterNode()
+
+
+  def setExtrapolateTipLength(self, length):
+
+    self.extrapolateTipLength = length
+    if self.isActive():
+      self.updateCatheterNode()
+
+
+  def updateExportMarkups(self, pointsNP=None, coilNames=None, tipPointWorld=None):
+    # Export the current (active) coil positions -- and, if extrapolateTip is enabled, the
+    # extrapolated tip position -- to a markups fiducial node, keeping the number of control
+    # points in sync. Points are labeled "<catheter name>-<coil name>" for coils, and
+    # "<catheter name>-Tip" for the extrapolated tip.
 
     if not self.exportToMarkups or not self.exportMarkupsNodeID:
       return
@@ -1209,14 +1238,28 @@ class Catheter:
     if pointsNP is None:
       return
 
-    nPoints = pointsNP.shape[0]
+    if coilNames is None:
+      coilNames = self.getActiveCoilNames()
+
+    labels = []
+    positions = []
+    for i in range(pointsNP.shape[0]):
+      name = coilNames[i] if i < len(coilNames) and coilNames[i] else ("CH%d" % (i + 1))
+      labels.append("%s-%s" % (self.name, name))
+      positions.append(pointsNP[i])
+
+    if tipPointWorld is not None:
+      labels.append("%s-Tip" % self.name)
+      positions.append(tipPointWorld)
+
+    nPoints = len(positions)
     nControlPoints = markupsNode.GetNumberOfControlPoints()
 
     for i in range(nPoints):
-      x = float(pointsNP[i][0])
-      y = float(pointsNP[i][1])
-      z = float(pointsNP[i][2])
-      label = "%s-%d" % (self.name, i + 1)
+      x = float(positions[i][0])
+      y = float(positions[i][1])
+      z = float(positions[i][2])
+      label = labels[i]
       if i < nControlPoints:
         markupsNode.SetNthControlPointPositionWorld(i, x, y, z)
         markupsNode.SetNthControlPointLabel(i, label)
